@@ -1,0 +1,120 @@
+import logging
+import time
+from typing import Any, Dict, TypedDict
+
+from app.ai.nodes import (
+    extract_node,
+    classify_node,
+    prioritize_node,
+    summarize_node,
+    action_node,
+)
+from app.services.audit_service import create_audit_log
+from app.models.document import Document, DocumentProcessingResult, DocumentStatus
+from app.models.audit import AuditLog
+
+logger = logging.getLogger(__name__)
+
+
+class WorkflowState(TypedDict):
+    document_id: str
+    document_content: str
+    extracted_data: dict
+    classification: str
+    priority: str
+    summary: str
+    suggested_action: str
+    confidence: float
+    errors: list
+
+
+async def run_document_pipeline(
+    db_session,
+    document: Document,
+    document_content: str,
+    user_id: str,
+) -> DocumentProcessingResult:
+    start_time = time.time()
+
+    document.status = DocumentStatus.PROCESSING
+    await db_session.flush()
+
+    state: WorkflowState = {
+        "document_id": document.id,
+        "document_content": document_content,
+        "extracted_data": {},
+        "classification": "",
+        "priority": "",
+        "summary": "",
+        "suggested_action": "",
+        "confidence": 0.85,
+        "errors": [],
+    }
+
+    try:
+        state.update(await extract_node(state))
+        state.update(await classify_node(state))
+        state.update(await summarize_node(state))
+        state.update(await prioritize_node(state))
+        state.update(await action_node(state))
+
+        processing_time = int((time.time() - start_time) * 1000)
+
+        result = DocumentProcessingResult(
+            document_id=document.id,
+            extracted_data=state.get("extracted_data"),
+            classification=state.get("classification"),
+            priority=state.get("priority"),
+            summary=state.get("summary"),
+            suggested_action=state.get("suggested_action"),
+            confidence=state.get("confidence"),
+            processing_time_ms=processing_time,
+            status="completed",
+            additional_metadata={"node_count": 5, "errors": state.get("errors", [])},
+        )
+        db_session.add(result)
+        document.status = DocumentStatus.COMPLETED
+        await db_session.flush()
+
+        await create_audit_log(
+            db=db_session,
+            action="document_processed",
+            resource_type="document",
+            resource_id=document.id,
+            workspace_id=document.workspace_id,
+            user_id=user_id,
+            details={
+                "classification": state.get("classification"),
+                "priority": state.get("priority"),
+                "processing_time_ms": processing_time,
+            },
+        )
+
+        return result
+
+    except Exception as e:
+        logger.error(f"Pipeline failed for document {document.id}: {e}")
+        processing_time = int((time.time() - start_time) * 1000)
+
+        result = DocumentProcessingResult(
+            document_id=document.id,
+            status="failed",
+            error_message=str(e),
+            processing_time_ms=processing_time,
+            additional_metadata={"node_count": 5, "errors": [str(e)]},
+        )
+        db_session.add(result)
+        document.status = DocumentStatus.FAILED
+        await db_session.flush()
+
+        await create_audit_log(
+            db=db_session,
+            action="document_processing_failed",
+            resource_type="document",
+            resource_id=document.id,
+            workspace_id=document.workspace_id,
+            user_id=user_id,
+            details={"error": str(e)},
+        )
+
+        return result
