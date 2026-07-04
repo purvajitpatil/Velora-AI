@@ -7,6 +7,8 @@ from app.database import get_db
 from app.api.deps import get_current_user_from_token
 from app.models.user import User
 from app.models.document import Document, DocumentProcessingResult
+from app.models.workspace import WorkspaceMember
+from app.utils.exceptions import ForbiddenException
 
 router = APIRouter()
 
@@ -19,6 +21,15 @@ async def search_documents(
     current_user: User = Depends(get_current_user_from_token),
     db: AsyncSession = Depends(get_db),
 ):
+    membership = await db.execute(
+        select(WorkspaceMember).where(
+            WorkspaceMember.workspace_id == workspace_id,
+            WorkspaceMember.user_id == current_user.id,
+        )
+    )
+    if not membership.scalar_one_or_none():
+        raise ForbiddenException("Access denied to this workspace")
+
     docs_q = (
         select(Document)
         .where(Document.workspace_id == workspace_id)

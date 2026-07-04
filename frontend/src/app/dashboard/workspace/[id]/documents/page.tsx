@@ -32,12 +32,16 @@ export default function DocumentsPage() {
   const debouncedSearch = useDebounce(search);
   const limit = 12;
 
-  const { data: docs, isLoading, error, refetch } = useDocuments(workspaceId, {
+  const { data: paginated, isLoading, error, refetch } = useDocuments(workspaceId, {
     limit,
     offset: (page - 1) * limit,
     status: status || undefined,
     search: debouncedSearch || undefined,
   });
+
+  const docs = paginated?.items ?? [];
+  const total = paginated?.total ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / limit));
 
   return (
     <DashboardShell workspaceId={workspaceId}>
@@ -72,7 +76,7 @@ export default function DocumentsPage() {
         <TableSkeleton rows={4} cols={1} />
       ) : error ? (
         <ErrorState message="Failed to load documents" onRetry={() => refetch()} />
-      ) : docs && docs.length > 0 ? (
+      ) : docs.length > 0 ? (
         <>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {docs.map((doc) => (
@@ -90,7 +94,7 @@ export default function DocumentsPage() {
           <div className="mt-6">
             <Pagination
               currentPage={page}
-              totalPages={Math.ceil((docs.length + limit - 1) / limit) + 1}
+              totalPages={totalPages}
               onPageChange={setPage}
             />
           </div>

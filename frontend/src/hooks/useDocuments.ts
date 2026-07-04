@@ -2,7 +2,7 @@
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api-client";
-import type { Document, DocumentDetail, DashboardStats } from "@/types";
+import type { Document, DocumentDetail, DashboardStats, PaginatedResponse } from "@/types";
 import toast from "react-hot-toast";
 
 export function useDocuments(
@@ -11,8 +11,10 @@ export function useDocuments(
 ) {
   return useQuery({
     queryKey: ["documents", workspaceId, params],
-    queryFn: () =>
-      api.get<Document[]>(`/workspaces/${workspaceId}/documents`, params as Record<string, string | number | undefined>),
+    queryFn: async () => {
+      const res = await api.get<PaginatedResponse<Document>>(`/workspaces/${workspaceId}/documents`, params as Record<string, string | number | undefined>);
+      return res;
+    },
     enabled: !!workspaceId,
   });
 }
@@ -51,13 +53,13 @@ export function useUploadDocument() {
   });
 }
 
-export function useProcessDocument() {
+export function useProcessDocument(workspaceId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (documentId: string) =>
-      api.post(`/documents/${documentId}/process`),
+      api.post(`/workspaces/${workspaceId}/documents/${documentId}/process`),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["documents"] });
+      queryClient.invalidateQueries({ queryKey: ["documents", workspaceId] });
       toast.success("Processing started");
     },
     onError: (err: Error) => toast.error(err.message),

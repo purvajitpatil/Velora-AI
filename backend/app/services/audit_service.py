@@ -1,5 +1,5 @@
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import select, func
 from typing import Optional, Any
 
 from app.models.audit import AuditLog
@@ -35,8 +35,8 @@ async def get_audit_logs(
     limit: int = 50,
     offset: int = 0,
 ) -> tuple[list[AuditLog], int]:
-    count_q = select(AuditLog).where(AuditLog.workspace_id == workspace_id)
-    total = len((await db.execute(count_q)).scalars().all())
+    count_q = select(func.count()).select_from(AuditLog).where(AuditLog.workspace_id == workspace_id)
+    total = (await db.execute(count_q)).scalar()
     q = (
         select(AuditLog)
         .where(AuditLog.workspace_id == workspace_id)

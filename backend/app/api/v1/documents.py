@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, UploadFile, File, Form, Query
+from fastapi import APIRouter, Depends, UploadFile, File, BackgroundTasks, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List, Optional
 import os
@@ -7,14 +7,17 @@ import uuid
 from app.database import get_db
 from app.api.deps import get_current_user_from_token
 from app.models.user import User
+from app.models.document import Document
 from app.schemas.document import DocumentResponse, DocumentDetailResponse
 from app.services import document_service
-from app.utils.exceptions import ValidationException
+from app.utils.exceptions import ValidationException, NotFoundException
+from app.ai.langgraph_workflow import run_document_pipeline
+from app.middleware.rate_limit import limiter
 
 router = APIRouter()
 
 
-@router.get("/{workspace_id}/documents", response_model=List[DocumentResponse])
+@router.get("/{workspace_id}/documents")
 async def list_documents(
     workspace_id: str,
     limit: int = Query(20, ge=1, le=100),
@@ -24,16 +27,48 @@ async def list_documents(
     current_user: User = Depends(get_current_user_from_token),
     db: AsyncSession = Depends(get_db),
 ):
-    docs, _ = await document_service.get_documents(
+    docs, total = await document_service.get_documents(
         db, workspace_id, current_user.id, limit, offset, status, search
     )
-    return [DocumentResponse.model_validate(d) for d in docs]
+    return {
+        "items": [DocumentResponse.model_validate(d) for d in docs],
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+    }
+
+
+async def _process_document_background(
+    _,
+    document_id: str,
+    storage_path: str,
+    user_id: str,
+):
+    from app.database import AsyncSessionLocal
+    async with AsyncSessionLocal() as session:
+        result = await session.execute(select(Document).where(Document.id == document_id))
+        doc = result.scalar_one_or_none()
+        if not doc:
+            return
+
+        try:
+            with open(storage_path, "rb") as f:
+                content_bytes = f.read()
+            document_content = content_bytes.decode("utf-8", errors="replace")
+        except Exception:
+            document_content = f"[Binary file: {doc.filename}]"
+
+        await run_document_pipeline(session, doc, document_content, user_id)
+        await session.commit()
 
 
 @router.post("/{workspace_id}/documents", response_model=DocumentResponse, status_code=201)
+@limiter.limit("10/minute")
 async def upload_document(
+    request: Request,
     workspace_id: str,
     file: UploadFile = File(...),
+    background_tasks: BackgroundTasks = BackgroundTasks(),
     current_user: User = Depends(get_current_user_from_token),
     db: AsyncSession = Depends(get_db),
 ):
@@ -62,7 +97,40 @@ async def upload_document(
         storage_path,
         current_user.id,
     )
+
+    background_tasks.add_task(
+        _process_document_background,
+        None,
+        doc.id,
+        storage_path,
+        current_user.id,
+    )
+
     return DocumentResponse.model_validate(doc)
+
+
+@router.post("/{workspace_id}/documents/{document_id}/process", status_code=202)
+@limiter.limit("10/minute")
+async def process_document(
+    request: Request,
+    workspace_id: str,
+    document_id: str,
+    background_tasks: BackgroundTasks = BackgroundTasks(),
+    current_user: User = Depends(get_current_user_from_token),
+    db: AsyncSession = Depends(get_db),
+):
+    doc = await document_service.get_document(db, document_id, current_user.id)
+    if doc.status == "processing":
+        raise ValidationException("Document is already being processed")
+
+    background_tasks.add_task(
+        _process_document_background,
+        None,
+        doc.id,
+        doc.storage_path,
+        current_user.id,
+    )
+    return {"message": "Processing started", "document_id": document_id}
 
 
 @router.get("/{workspace_id}/documents/{document_id}", response_model=DocumentDetailResponse)

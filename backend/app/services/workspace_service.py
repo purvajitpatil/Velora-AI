@@ -50,7 +50,7 @@ async def get_workspace(db: AsyncSession, workspace_id: str, user_id: str) -> Wo
 
 async def update_workspace(db: AsyncSession, workspace_id: str, req: WorkspaceUpdate, user_id: str) -> Workspace:
     ws = await _get_workspace_for_user(db, workspace_id, user_id)
-    _check_admin(db, workspace_id, user_id)
+    await _check_admin(db, workspace_id, user_id)
 
     if req.name is not None:
         ws.name = req.name
@@ -63,7 +63,7 @@ async def update_workspace(db: AsyncSession, workspace_id: str, req: WorkspaceUp
 
 async def delete_workspace(db: AsyncSession, workspace_id: str, user_id: str):
     ws = await _get_workspace_for_user(db, workspace_id, user_id)
-    _check_admin(db, workspace_id, user_id)
+    await _check_admin(db, workspace_id, user_id)
     await db.delete(ws)
 
 
@@ -91,7 +91,7 @@ async def get_members(db: AsyncSession, workspace_id: str, user_id: str) -> list
 
 async def add_member(db: AsyncSession, workspace_id: str, req: AddMemberRequest, user_id: str):
     await _get_workspace_for_user(db, workspace_id, user_id)
-    _check_admin(db, workspace_id, user_id)
+    await _check_admin(db, workspace_id, user_id)
 
     existing = await db.execute(
         select(WorkspaceMember).where(
@@ -109,7 +109,7 @@ async def add_member(db: AsyncSession, workspace_id: str, req: AddMemberRequest,
 
 async def remove_member(db: AsyncSession, workspace_id: str, member_id: str, user_id: str):
     await _get_workspace_for_user(db, workspace_id, user_id)
-    _check_admin(db, workspace_id, user_id)
+    await _check_admin(db, workspace_id, user_id)
     q = select(WorkspaceMember).where(WorkspaceMember.id == member_id, WorkspaceMember.workspace_id == workspace_id)
     result = await db.execute(q)
     member = result.scalar_one_or_none()
