@@ -4,6 +4,16 @@
 
 `Python` `FastAPI` `LangGraph` `PostgreSQL` `Next.js` `TypeScript`
 
+## Screenshots
+
+![A processed document with its type, fields, priority and next step](screenshots/result.png)
+
+| Documents | Audit log |
+|---|---|
+| ![Documents](screenshots/documents.png) | ![Audit log](screenshots/audit-log.png) |
+
+The sample documents are made up. For these screens the workflow ran on a small local model (Qwen3 4B) and not on OpenAI.
+
 ## Highlights
 
 - **LangGraph workflow** of five steps, each with its own prompt. If a step fails, the document still finishes with safe defaults and the error is logged.
@@ -72,7 +82,6 @@ docs                    API and deployment
 ## Limits
 
 - Images and spreadsheets can be uploaded, but their text is not read yet.
-- The confidence value is a fixed placeholder, not a measurement.
 - Search looks at file names, not at the contents.
 - Extraction and classification quality has not been measured on a labelled set.
 

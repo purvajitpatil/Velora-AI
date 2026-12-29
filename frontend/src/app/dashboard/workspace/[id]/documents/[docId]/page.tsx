@@ -19,7 +19,7 @@ import {
   Tag,
   AlertTriangle,
   Lightbulb,
-  Star,
+  Clock,
 } from "lucide-react";
 import { useState } from "react";
 
@@ -125,11 +125,11 @@ export default function DocumentDetailPage() {
             </Card>
             <Card>
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Star className="h-4 w-4" />
-                Confidence
+                <Clock className="h-4 w-4" />
+                Processing time
               </div>
               <p className="mt-1 text-lg font-semibold">
-                {result.confidence ? `${(result.confidence * 100).toFixed(0)}%` : "N/A"}
+                {result.processing_time_ms ? `${(result.processing_time_ms / 1000).toFixed(1)} s` : "N/A"}
               </p>
             </Card>
           </div>

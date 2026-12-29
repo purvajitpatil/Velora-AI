@@ -28,7 +28,6 @@ class WorkflowState(TypedDict):
     priority: str
     summary: str
     suggested_action: str
-    confidence: float
     errors: list
 
 
@@ -68,7 +67,8 @@ async def run_document_pipeline(
         delete(DocumentProcessingResult).where(DocumentProcessingResult.document_id == document.id)
     )
     document.status = DocumentStatus.PROCESSING
-    await db_session.flush()
+    # The model takes a while. Commit now so that readers see the status and no lock is held meanwhile.
+    await db_session.commit()
 
     state: WorkflowState = {
         "document_id": document.id,
@@ -78,7 +78,6 @@ async def run_document_pipeline(
         "priority": "",
         "summary": "",
         "suggested_action": "",
-        "confidence": 0.85,
         "errors": [],
     }
 
@@ -94,7 +93,6 @@ async def run_document_pipeline(
             priority=state.get("priority"),
             summary=state.get("summary"),
             suggested_action=state.get("suggested_action"),
-            confidence=state.get("confidence"),
             processing_time_ms=processing_time,
             status="completed",
             additional_metadata={"node_count": 5, "errors": state.get("errors", [])},
