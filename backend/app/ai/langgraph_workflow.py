@@ -1,7 +1,8 @@
 import logging
+import operator
 import time
 from functools import lru_cache
-from typing import TypedDict
+from typing import Annotated, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 from sqlalchemy import delete
@@ -28,7 +29,7 @@ class WorkflowState(TypedDict):
     priority: str
     summary: str
     suggested_action: str
-    errors: list
+    errors: Annotated[list, operator.add]  # every step can add to it
 
 
 @lru_cache

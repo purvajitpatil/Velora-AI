@@ -47,6 +47,6 @@ async def login(db: AsyncSession, req: LoginRequest) -> AuthResponse:
 async def get_current_user(db: AsyncSession, user_id: str) -> User:
     result = await db.execute(select(User).where(User.id == user_id))
     user = result.scalar_one_or_none()
-    if not user:
+    if not user or not user.is_active:
         raise UnauthorizedException("User not found")
     return user

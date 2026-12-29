@@ -5,6 +5,7 @@ from app.database import get_db
 from app.api.deps import get_current_user_from_token
 from app.models.user import User
 from app.services.audit_service import get_audit_logs
+from app.services.document_service import check_workspace_access
 
 router = APIRouter()
 
@@ -17,6 +18,7 @@ async def list_audit_logs(
     current_user: User = Depends(get_current_user_from_token),
     db: AsyncSession = Depends(get_db),
 ):
+    await check_workspace_access(db, workspace_id, current_user.id)
     logs, total = await get_audit_logs(db, workspace_id, limit, offset)
     return {
         "logs": [

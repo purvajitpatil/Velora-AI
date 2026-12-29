@@ -1,5 +1,6 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
+from pathlib import Path
 from typing import Optional
 
 from app.models.document import Document, DocumentProcessingResult, DocumentStatus
@@ -16,6 +17,7 @@ async def upload_document(
     storage_path: str,
     user_id: str,
 ) -> Document:
+    await check_workspace_access(db, workspace_id, user_id)
     doc = Document(
         workspace_id=workspace_id,
         filename=filename,
@@ -40,7 +42,7 @@ async def get_documents(
     status: Optional[str] = None,
     search: Optional[str] = None,
 ) -> tuple[list[Document], int]:
-    await _check_workspace_access(db, workspace_id, user_id)
+    await check_workspace_access(db, workspace_id, user_id)
 
     query = select(Document).where(Document.workspace_id == workspace_id)
     count_query = select(func.count()).select_from(Document).where(Document.workspace_id == workspace_id)
@@ -68,7 +70,7 @@ async def get_document(db: AsyncSession, document_id: str, user_id: str) -> Docu
     doc = result.scalar_one_or_none()
     if not doc:
         raise NotFoundException("Document", document_id)
-    await _check_workspace_access(db, doc.workspace_id, user_id)
+    await check_workspace_access(db, doc.workspace_id, user_id)
 
     q2 = select(DocumentProcessingResult).where(DocumentProcessingResult.document_id == document_id)
     r2 = await db.execute(q2)
@@ -81,11 +83,13 @@ async def delete_document(db: AsyncSession, document_id: str, user_id: str):
     doc = result.scalar_one_or_none()
     if not doc:
         raise NotFoundException("Document", document_id)
-    await _check_workspace_access(db, doc.workspace_id, user_id)
+    await check_workspace_access(db, doc.workspace_id, user_id)
     await db.delete(doc)
+    if doc.storage_path:
+        Path(doc.storage_path).unlink(missing_ok=True)
 
 
-async def _check_workspace_access(db: AsyncSession, workspace_id: str, user_id: str):
+async def check_workspace_access(db: AsyncSession, workspace_id: str, user_id: str):
     q = select(WorkspaceMember).where(
         WorkspaceMember.workspace_id == workspace_id,
         WorkspaceMember.user_id == user_id,

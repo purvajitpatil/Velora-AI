@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
+from datetime import date
 from pydantic import BaseModel
 from typing import Optional
 
@@ -12,8 +13,8 @@ router = APIRouter()
 
 
 class ReportGenerateRequest(BaseModel):
-    start_date: Optional[str] = None
-    end_date: Optional[str] = None
+    start_date: Optional[date] = None
+    end_date: Optional[date] = None
 
 
 @router.post("/{workspace_id}/reports/generate")

@@ -1,24 +1,29 @@
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 
 from app.models.document import Document, DocumentProcessingResult, DocumentStatus
-from app.models.audit import AuditLog
+from app.services.document_service import check_workspace_access
+
+
+def _midnight(day: date) -> datetime:
+    return datetime.combine(day, time.min, timezone.utc)
 
 
 async def generate_workspace_report(
     db: AsyncSession,
     workspace_id: str,
     user_id: str,
-    start_date: str = None,
-    end_date: str = None,
+    start_date: date | None = None,
+    end_date: date | None = None,
 ) -> dict:
+    await check_workspace_access(db, workspace_id, user_id)
     base_q = select(Document).where(Document.workspace_id == workspace_id)
     if start_date:
-        base_q = base_q.where(Document.created_at >= start_date)
+        base_q = base_q.where(Document.created_at >= _midnight(start_date))
     if end_date:
-        base_q = base_q.where(Document.created_at <= end_date)
+        base_q = base_q.where(Document.created_at < _midnight(end_date + timedelta(days=1)))
 
     docs_result = await db.execute(base_q)
     docs = docs_result.scalars().all()

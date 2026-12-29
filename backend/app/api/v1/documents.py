@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, UploadFile, File, BackgroundTasks, Query, Request
+from fastapi import APIRouter, Depends, UploadFile, File, BackgroundTasks, HTTPException, Query, Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List, Optional
@@ -17,6 +17,8 @@ from app.ai.langgraph_workflow import run_document_pipeline
 from app.middleware.rate_limit import limiter
 
 router = APIRouter()
+
+MAX_UPLOAD_BYTES = 10 * 1024**2
 
 
 @router.get("/{workspace_id}/documents")
@@ -82,7 +84,13 @@ async def upload_document(
     if ext not in allowed:
         raise ValidationException(f"File type {ext} not allowed")
 
-    content = await file.read()
+    # Check before anything is written to the disk
+    await document_service.check_workspace_access(db, workspace_id, current_user.id)
+    content = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail=f"Files can be at most {MAX_UPLOAD_BYTES // 1024**2} MB")
+    if not content:
+        raise ValidationException("The file is empty")
     storage_dir = f"uploads/{workspace_id}"
     os.makedirs(storage_dir, exist_ok=True)
     storage_filename = f"{uuid.uuid4()}{ext}"
