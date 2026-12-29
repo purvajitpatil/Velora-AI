@@ -1,6 +1,10 @@
 import logging
 import time
-from typing import Any, Dict, TypedDict
+from functools import lru_cache
+from typing import TypedDict
+
+from langgraph.graph import END, START, StateGraph
+from sqlalchemy import delete
 
 from app.ai.nodes import (
     extract_node,
@@ -28,6 +32,29 @@ class WorkflowState(TypedDict):
     errors: list
 
 
+@lru_cache
+def build_workflow():
+    """extract -> classify -> summarize -> prioritize -> suggest an action.
+
+    Priority comes after the summary because its prompt uses it.
+    """
+    graph = StateGraph(WorkflowState)
+    steps = [
+        ("extract", extract_node),
+        ("classify", classify_node),
+        ("summarize", summarize_node),
+        ("prioritize", prioritize_node),
+        ("suggest_action", action_node),
+    ]
+    previous = START
+    for name, node in steps:
+        graph.add_node(name, node)
+        graph.add_edge(previous, name)
+        previous = name
+    graph.add_edge(previous, END)
+    return graph.compile()
+
+
 async def run_document_pipeline(
     db_session,
     document: Document,
@@ -36,6 +63,10 @@ async def run_document_pipeline(
 ) -> DocumentProcessingResult:
     start_time = time.time()
 
+    # a document keeps one result, so a second run replaces the first
+    await db_session.execute(
+        delete(DocumentProcessingResult).where(DocumentProcessingResult.document_id == document.id)
+    )
     document.status = DocumentStatus.PROCESSING
     await db_session.flush()
 
@@ -52,11 +83,7 @@ async def run_document_pipeline(
     }
 
     try:
-        state.update(await extract_node(state))
-        state.update(await classify_node(state))
-        state.update(await summarize_node(state))
-        state.update(await prioritize_node(state))
-        state.update(await action_node(state))
+        state = await build_workflow().ainvoke(state)
 
         processing_time = int((time.time() - start_time) * 1000)
 

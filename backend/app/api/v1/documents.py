@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, UploadFile, File, BackgroundTasks, Query, Request
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List, Optional
 import os
@@ -10,6 +11,7 @@ from app.models.user import User
 from app.models.document import Document
 from app.schemas.document import DocumentResponse, DocumentDetailResponse
 from app.services import document_service
+from app.services.text_extraction import extract_text
 from app.utils.exceptions import ValidationException, NotFoundException
 from app.ai.langgraph_workflow import run_document_pipeline
 from app.middleware.rate_limit import limiter
@@ -54,7 +56,7 @@ async def _process_document_background(
         try:
             with open(storage_path, "rb") as f:
                 content_bytes = f.read()
-            document_content = content_bytes.decode("utf-8", errors="replace")
+            document_content = extract_text(content_bytes, doc.filename)
         except Exception:
             document_content = f"[Binary file: {doc.filename}]"
 
